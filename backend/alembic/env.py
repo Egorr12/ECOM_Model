@@ -19,9 +19,7 @@ def _url() -> str:
 
 
 def run_migrations_offline() -> None:
-    context.configure(
-        url=_url(), target_metadata=target_metadata, literal_binds=True, version_table_schema=SCHEMA
-    )
+    context.configure(url=_url(), target_metadata=target_metadata, literal_binds=True, version_table_schema=SCHEMA)
     with context.begin_transaction():
         context.run_migrations()
 

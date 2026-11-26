@@ -38,14 +38,17 @@ packages = ["app"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-m 'not live' -ra"
-filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
+filterwarnings = [
+    "error::FutureWarning",  # молчаливые изменения поведения pandas недопустимы для эталона
+    "ignore:Using `httpx` with `starlette.testclient`",
+]
 markers = [
     "live: живые API / КХД / сетевые папки; запускает только человек на сервере",
     "golden: сверка с эталонным снапшотом Excel 26.11.2026",
 ]
 
 [tool.ruff]
-line-length = 110
+line-length = 120
 target-version = "py312"
 
 [tool.ruff.lint]
@@ -62,3 +65,7 @@ exclude = ["alembic/"]
 [[tool.mypy.overrides]]
 module = ["openpyxl.*", "pyarrow.*", "apscheduler.*"]
 ignore_missing_imports = true
+
+[tool.ruff.lint.per-file-ignores]
+# ручные табличные примеры в тестах читаются лучше в одну строку
+"tests/**" = ["E501"]

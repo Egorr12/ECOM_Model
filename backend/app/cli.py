@@ -48,9 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m app.cli", description="ECOM Control Tower")
     sub = p.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("check-connections", help="КХД, API, папки — каждое OK/ошибка").set_defaults(
-        func=check_connections
-    )
+    sub.add_parser("check-connections", help="КХД, API, папки — каждое OK/ошибка").set_defaults(func=check_connections)
 
     imp = sub.add_parser("import-excel", help="справочники, параметры и план из ECOM_Монитор.xlsx (этап 2)")
     imp.add_argument("path")

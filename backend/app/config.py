@@ -61,9 +61,7 @@ class Settings(BaseSettings):
     def _write_disabled_in_mvp(self) -> Settings:
         # Правило 4: запись в кабинеты не реализуется до этапа 2.
         if self.marketplace_write_enabled:
-            raise ValueError(
-                "MARKETPLACE_WRITE_ENABLED=true недопустим в MVP: запись в кабинеты — только этап 2"
-            )
+            raise ValueError("MARKETPLACE_WRITE_ENABLED=true недопустим в MVP: запись в кабинеты — только этап 2")
         return self
 
 
