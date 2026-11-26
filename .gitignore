@@ -1,0 +1,23 @@
+# секреты
+.env
+deploy/.env
+*.cred
+ecom_api_keys.json
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# node
+node_modules/
+frontend/dist/
+
+# прочее
+logs/
+.DS_Store
+~$*.xlsx
+*.tsbuildinfo
