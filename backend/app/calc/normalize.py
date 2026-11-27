@@ -30,14 +30,19 @@ def norm_article(s: pd.Series) -> pd.Series:
     """trim → верхний регистр → кириллическая «М» в латинскую «M» → только начинающиеся с «M».
 
     Суффикс -DEF сохраняется: такие артикулы не склеиваются с основными.
+    В отличие от Text.Trim срезается и неразрывный пробел: иначе ключ артикула молча не совпадёт.
     """
     t = _as_text(s).str.strip().str.upper().str.replace("М", "M", regex=False)
     return t.where(t.str.startswith("M").fillna(False)).astype("string")
 
 
+# Text.Trim в M-коде не срезает неразрывный пробел (U+00A0): в эталоне он остаётся в наименованиях
+M_TRIM = " \t\n\r\f\v"
+
+
 def norm_text(s: pd.Series) -> pd.Series:
-    """fnТекст: trim, пустая строка → пусто."""
-    t = _as_text(s).str.strip()
+    """fnТекст: trim (как Text.Trim), пустая строка → пусто."""
+    t = _as_text(s).str.strip(M_TRIM)
     return t.where(t != "").astype("string")
 
 

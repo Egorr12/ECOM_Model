@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime as dt
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -31,3 +32,20 @@ def expected_frame() -> Callable[[str], pd.DataFrame]:
 def params() -> dict[str, Any]:
     data: dict[str, Any] = json.loads((FIXTURES / "params.json").read_text())
     return data
+
+
+SOURCES_DIR = TESTS / "fixtures" / "sources_2026-11-26"
+SNAPSHOT_TIME = dt.datetime(2026, 11, 26, 16, 17)
+
+
+def sources_config(root: Path = SOURCES_DIR, **kw: Any) -> Any:
+    from app.connectors.registry import SourceConfig
+
+    folders = {"mp": root / "mp_exports", "1c": root / "exports_1c", "ff": root / "ff_exports", "ref": root / "ref"}
+    return SourceConfig(
+        folders=folders,  # type: ignore[arg-type]
+        fixtures_mode=True,
+        recorded_dir=root / "recorded",
+        recorded_loaded_at=SNAPSHOT_TIME,
+        **kw,
+    )
