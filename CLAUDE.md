@@ -30,12 +30,15 @@
 make dev        # postgres + backend (reload) + vite, CONNECTORS_MODE=fixtures
 make test       # pytest (вкл. сверку с Excel) + vitest
 make lint       # ruff, mypy, eslint, tsc
-make fixtures   # пересобрать parquet-фикстуры из backend/tests/fixtures/source/*.xlsx
+make db         # только PostgreSQL (для тестов БД: база ecom_test)
+make fixtures   # пересобрать parquet-фикстуры эталона из ECOM_Monitor_2026-11-26.xlsx
+make samples    # пересобрать папку-образец источников из ECOM_sources_PQ_2026-11-26.xlsx
 make build      # продакшн-образ
 ```
 
 Тесты с маркером `live` (живые API/КХД/папки) запускает только человек на сервере:
-по умолчанию они исключены (`-m "not live"`).
+по умолчанию они исключены (`-m "not live"`). Тесты `db` идут на PostgreSQL из `TEST_DATABASE_URL`
+(схема `ecom` в этой базе пересоздаётся); без базы пропускаются, в CI (`REQUIRE_DB=1`) — обязательны.
 
 ## Где что лежит
 
@@ -45,6 +48,9 @@ make build      # продакшн-образ
 - `backend/tests/fixtures/snapshot_2026-11-26/` — входы эталона (parquet из листов книги).
 - `backend/tests/expected/snapshot_2026-11-26/` — ожидаемые выходы (д_Расчёт, д_ЦС, д_FBS, д_Сток).
 - `backend/tests/fixtures/source/ECOM_Monitor_2026-11-26.xlsx` — сама книга-эталон (не править).
+- `backend/tests/fixtures/sources_2026-11-26/` — папка-образец источников того же среза (файлы + записанные
+  ответы API/БД); собрана из `ECOM_sources_PQ_2026-11-26.xlsx`. Снапшот из неё обязан совпадать с эталоном.
+- `backend/app/settings_schema.py` — все параметры таблицы `setting` (что есть в книге и что добавлено).
 
 ## Соглашения
 

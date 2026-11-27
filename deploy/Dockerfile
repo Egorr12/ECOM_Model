@@ -20,9 +20,9 @@ COPY backend/ ./
 RUN uv sync --frozen --no-dev
 COPY --from=frontend /src/frontend/dist /app/frontend/dist
 COPY deploy/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh && useradd --uid 1000 --create-home ecom
+RUN chmod +x /entrypoint.sh && useradd --uid 1000 --create-home ecom && mkdir -p /app/data && chown ecom /app/data
 USER ecom
-ENV FRONTEND_DIST=/app/frontend/dist
+ENV FRONTEND_DIST=/app/frontend/dist DATA_DIR=/app/data
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
   CMD python -c "import urllib.request,os; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"APP_PORT\",\"8080\")}/api/health', timeout=4)"

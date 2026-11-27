@@ -33,6 +33,8 @@ services:
       - /mnt/exports_1c:/mnt/exports_1c:ro
       - /mnt/exports_ff:/mnt/exports_ff:ro
       - /mnt/ref:/mnt/ref:ro
+      - appdata:/app/data  # файлы, загруженные через интерфейс
 
 volumes:
   pgdata:
+  appdata:

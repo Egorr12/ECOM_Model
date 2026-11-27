@@ -143,7 +143,9 @@ def test_empty_file_is_no_data(tmp_path: Path) -> None:
 
 def test_stale_file_is_marked_but_still_used() -> None:
     cfg = sources_config(stale_hours={"FF_KZN": 1})
-    res = load_source(SOURCES_BY_CODE["FF_KZN"], cfg, dt.datetime.now() + dt.timedelta(hours=3))
+    from app.pipeline.refresh import moscow_now
+
+    res = load_source(SOURCES_BY_CODE["FF_KZN"], cfg, moscow_now() + dt.timedelta(hours=3))
     assert res.status == SourceStatus.stale and res.usable and res.rows == 256
 
 
@@ -158,3 +160,17 @@ def test_unchanged_file_is_reused_by_sha256() -> None:
     res = load_source(SOURCES_BY_CODE["FF_KZN"], sources_config(), NOW, reuse=reuse)
     assert res.frame is cached and calls and len(calls[0][1]) == 64
     assert res.files[0].name == "Остатки_ФФ_Казань.xlsx"
+
+
+def test_file_time_is_in_app_timezone(tmp_path: Path) -> None:
+    from zoneinfo import ZoneInfo
+
+    from app.connectors.base import FileInfo
+
+    p = tmp_path / "a.txt"
+    p.write_text("x")
+    msk = FileInfo.of(p, "Europe/Moscow").mtime
+    utc = FileInfo.of(p, "UTC").mtime
+    assert msk - utc == dt.timedelta(hours=3)
+    now_msk = dt.datetime.now(ZoneInfo("Europe/Moscow")).replace(tzinfo=None)
+    assert abs((now_msk - msk).total_seconds()) < 60

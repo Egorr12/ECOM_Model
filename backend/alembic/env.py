@@ -6,9 +6,10 @@ from sqlalchemy import create_engine, pool, text
 
 from alembic import context
 from app.config import get_settings
+from app.db.models import Base
 
 SCHEMA = "ecom"
-target_metadata = None  # заменится на app.db.models.Base.metadata на этапе 2
+target_metadata = Base.metadata
 
 
 def _url() -> str:
@@ -29,7 +30,9 @@ def run_migrations_online() -> None:
     with engine.connect() as conn:
         conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {SCHEMA}"))
         conn.commit()
-        context.configure(connection=conn, target_metadata=target_metadata, version_table_schema=SCHEMA)
+        context.configure(
+            connection=conn, target_metadata=target_metadata, version_table_schema=SCHEMA, include_schemas=True
+        )
         with context.begin_transaction():
             context.run_migrations()
 

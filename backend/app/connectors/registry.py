@@ -154,6 +154,8 @@ class SourceConfig:
     recorded_loaded_at: dt.datetime | None = None
     stale_hours: dict[str, float] = field(default_factory=dict)  # код источника → порог «Устарел», ч
     file_names: dict[str, str] = field(default_factory=dict)  # переопределение имён файлов
+    file_paths: dict[str, Path] = field(default_factory=dict)  # полный путь (ручная загрузка через интерфейс)
+    tz: str = "Europe/Moscow"  # APP_TZ: в нём считаются время файлов и «Устарел»
 
 
 Reuse = Callable[[str, str], pd.DataFrame | None]  # (код, sha256) → строки из прошлого снапшота
@@ -161,6 +163,8 @@ Reuse = Callable[[str, str], pd.DataFrame | None]  # (код, sha256) → стр
 
 def source_path(spec: SourceSpec, cfg: SourceConfig) -> Path:
     assert spec.file is not None and spec.folder is not None
+    if spec.code in cfg.file_paths:
+        return Path(cfg.file_paths[spec.code])
     folder = cfg.folders.get(spec.folder)
     if folder is None:
         raise SourceError(f"Не задана папка источника ({spec.folder})")
@@ -178,7 +182,7 @@ def load_source(spec: SourceSpec, cfg: SourceConfig, now: dt.datetime, reuse: Re
             if not path.is_file():
                 res.status, res.error_text = SourceStatus.no_data, f"Файл не найден: {path.name}"
                 return res
-            info = FileInfo.of(path)
+            info = FileInfo.of(path, cfg.tz)
             res.files, res.source_ts = [info], info.mtime
             cached = reuse(spec.code, info.sha256) if reuse else None
             res.frame = cached if cached is not None else spec.file.parse(path, now)

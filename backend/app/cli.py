@@ -1,13 +1,11 @@
-"""Командная строка: python -m app.cli <команда>.
-
-Этап 0: каркас команд. Реальная логика появляется на этапах, указанных в справке.
-"""
+"""Командная строка: python -m app.cli <команда>."""
 
 from __future__ import annotations
 
 import argparse
 import sys
 from collections.abc import Callable, Sequence
+from pathlib import Path
 
 from app.config import get_settings
 
@@ -23,41 +21,121 @@ def _not_ready(stage: int) -> Callable[[argparse.Namespace], int]:
 
 
 def check_connections(_: argparse.Namespace) -> int:
-    """Этап 0: показывает, что задано в конфигурации. Соединения проверяются с этапов 2–3."""
+    """БД приложения, папки и файлы источников; API и КХД — с этапа 3."""
+    from sqlalchemy import text
+
+    from app.connectors.registry import SOURCES, source_path
+    from app.pipeline.config import source_config
+
     s = get_settings()
-    items = {
-        "БД приложения (DATABASE_URL)": bool(s.database_url),
-        "КХД green_cos_db (DWH_URL)": s.dwh_url is not None,
-        "Ozon (OZON_CLIENT_ID + OZON_API_KEY)": s.ozon_client_id is not None and s.ozon_api_key is not None,
-        "ЯМ (YM_API_KEY + YM_BUSINESS_ID + YM_CAMPAIGN_ID)": (
-            s.ym_api_key is not None and bool(s.ym_business_id) and bool(s.ym_campaign_id)
-        ),
-        "Папка выгрузок МП (DIR_MP_EXPORTS)": s.dir_mp_exports is not None,
-        "Папка выгрузок 1С (DIR_1C_EXPORTS)": s.dir_1c_exports is not None,
-        "Папка остатков ФФ (DIR_FF_EXPORTS)": s.dir_ff_exports is not None,
-        "Справочник SKU (FILE_SKU_REF)": s.file_sku_ref is not None,
-    }
+    ok = True
     print(f"Режим коннекторов: {s.connectors_mode.value}")
-    for name, ok in items.items():
-        print(f"  {'задано ' if ok else 'НЕ ЗАДАНО'}  {name}")
-    print("Проверка самих соединений появится на этапах 2–3.")
+    values: dict[str, object] = {}
+    if s.database_url:
+        try:
+            from app.db.session import get_engine
+            from app.db.store import read_settings
+
+            with get_engine().connect() as conn:
+                conn.execute(text("select 1"))
+                values = read_settings(conn)
+            print("  OK      БД приложения")
+        except Exception as e:
+            ok = False
+            print(f"  ОШИБКА  БД приложения: {e.__class__.__name__}: {e}")
+    else:
+        ok = False
+        print("  ОШИБКА  БД приложения: DATABASE_URL не задан")
+    cfg = source_config(s, values)
+    for spec in SOURCES:
+        if spec.group != "file":
+            continue
+        try:
+            path = source_path(spec, cfg)
+            state = "OK     " if path.is_file() else "НЕТ    "
+            ok &= path.is_file()
+            print(f"  {state} {spec.title}: {path}")
+        except Exception as e:
+            ok = False
+            print(f"  ОШИБКА  {spec.title}: {e}")
+    print("  —       API Ozon / ЯМ и КХД: проверка появится на этапе 3")
+    return 0 if ok else 1
+
+
+def import_excel(args: argparse.Namespace) -> int:
+    from app.db.session import get_engine
+    from app.importer import import_excel as do_import
+
+    with get_engine().begin() as conn:
+        summary = do_import(conn, Path(args.path), user=args.user)
+    print(f"Параметров: {len(summary.settings)}")
+    for name, n in summary.refs.items():
+        print(f"Справочник {name}: {n} строк")
+    print(f"План: версия {summary.plan_version_id}, строк {summary.plan_rows}, месяцы {', '.join(summary.plan_months)}")
+    for w in summary.warnings:
+        print(f"Предупреждение: {w}")
     return 0
+
+
+def refresh(args: argparse.Namespace) -> int:
+    from app.db.session import get_engine
+    from app.db.store import read_settings
+    from app.pipeline.config import source_config
+    from app.pipeline.refresh import RefreshBusyError, RefreshOptions
+    from app.pipeline.refresh import refresh as do_refresh
+
+    engine = get_engine()
+    with engine.connect() as conn:
+        cfg = source_config(get_settings(), read_settings(conn))
+    opts = RefreshOptions(
+        trigger="recalc" if args.recalc_only else "manual",
+        sources=args.sources.split(",") if args.sources else None,
+        recalc_only=args.recalc_only,
+        user=args.user,
+    )
+    try:
+        sid = do_refresh(engine, cfg, opts)
+    except RefreshBusyError as e:
+        print(str(e), file=sys.stderr)
+        return 3
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from app.db import models as m
+
+    with Session(engine) as session:
+        snap = session.get_one(m.Snapshot, sid)
+        loads = session.scalars(
+            select(m.SourceLoad).where(m.SourceLoad.snapshot_id == sid).order_by(m.SourceLoad.id)
+        ).all()
+    print(f"Снапшот {sid}: {snap.status}")
+    for ld in loads:
+        copied = f" (из снапшота {ld.copied_from_snapshot_id})" if ld.copied_from_snapshot_id else ""
+        print(f"  {ld.source_code:14} {ld.status:8} строк {ld.rows:6}{copied} {ld.error_text or ''}")
+    if snap.error_text:
+        print(f"Ошибка: {snap.error_text}", file=sys.stderr)
+    return 0 if snap.status in ("ok", "partial") else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m app.cli", description="ECOM Control Tower")
     sub = p.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("check-connections", help="КХД, API, папки — каждое OK/ошибка").set_defaults(func=check_connections)
+    sub.add_parser("check-connections", help="БД, папки и файлы источников — каждое OK/ошибка").set_defaults(
+        func=check_connections
+    )
 
-    imp = sub.add_parser("import-excel", help="справочники, параметры и план из ECOM_Монитор.xlsx (этап 2)")
+    imp = sub.add_parser("import-excel", help="параметры, справочники и план из ECOM_Монитор.xlsx")
     imp.add_argument("path")
-    imp.set_defaults(func=_not_ready(2))
+    imp.add_argument("--user", default="cli")
+    imp.set_defaults(func=import_excel)
 
-    ref = sub.add_parser("refresh", help="запустить обновление снапшота (этап 2)")
-    ref.add_argument("--wait", action="store_true")
-    ref.add_argument("--recalc-only", action="store_true")
-    ref.set_defaults(func=_not_ready(2))
+    ref = sub.add_parser("refresh", help="обновить снапшот (синхронно)")
+    ref.add_argument("--wait", action="store_true", help="для совместимости с ТЗ: обновление всегда синхронное")
+    ref.add_argument("--recalc-only", action="store_true", help="пересчёт на данных прошлого снапшота")
+    ref.add_argument("--sources", help="коды источников через запятую (по умолчанию — все)")
+    ref.add_argument("--user", default="cli")
+    ref.set_defaults(func=refresh)
 
     usr = sub.add_parser("create-user", help="создать пользователя (этап 4)")
     usr.add_argument("--login", required=True)

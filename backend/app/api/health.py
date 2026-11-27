@@ -46,15 +46,26 @@ def _folder_check(path: Path | None) -> Check:
 @router.get("/health", response_model=Health)
 def get_health() -> Health:
     s = get_settings()
-    # Этап 0: БД приложения и КХД ещё не подключаются — только признак настройки.
-    # Реальная проверка соединений — `cli check-connections` (этапы 2–3).
-    database = (
-        Check(status="ok", detail="настроена (проверка соединения — этап 2)")
-        if s.database_url
-        else Check(status="not_configured", detail="DATABASE_URL не задан")
-    )
+    last_snapshot_at: str | None = None
+    if not s.database_url:
+        database = Check(status="not_configured", detail="DATABASE_URL не задан")
+    else:
+        try:
+            from sqlalchemy import func, select
+
+            from app.db import models as m
+            from app.db.session import get_engine
+
+            with get_engine().connect() as conn:
+                last = conn.execute(
+                    select(func.max(m.Snapshot.finished_at)).where(m.Snapshot.status.in_(["ok", "partial"]))
+                ).scalar()
+            last_snapshot_at = last.isoformat() if last else None
+            database = Check(status="ok")
+        except Exception as e:
+            database = Check(status="error", detail=f"нет соединения с БД ({e.__class__.__name__})")
     dwh = (
-        Check(status="ok", detail="настроено (проверка соединения — этап 3)")
+        Check(status="ok", detail="задано (проверка соединения — этап 3)")
         if s.dwh_url
         else Check(status="not_configured", detail="DWH_URL не задан")
     )
@@ -73,5 +84,5 @@ def get_health() -> Health:
         database=database,
         dwh=dwh,
         folders=folders,
-        last_snapshot_at=None,
+        last_snapshot_at=last_snapshot_at,
     )

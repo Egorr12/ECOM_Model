@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 
@@ -66,13 +67,15 @@ class FileInfo:
     sha256: str
 
     @classmethod
-    def of(cls, path: Path) -> FileInfo:
+    def of(cls, path: Path, tz: str = "Europe/Moscow") -> FileInfo:
+        """Время изменения — в часовом поясе приложения (APP_TZ), как и время снапшота."""
         st = path.stat()
         h = hashlib.sha256()
         with path.open("rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):
                 h.update(chunk)
-        return cls(path.name, st.st_size, dt.datetime.fromtimestamp(st.st_mtime), h.hexdigest())
+        mtime = dt.datetime.fromtimestamp(st.st_mtime, ZoneInfo(tz)).replace(tzinfo=None, microsecond=0)
+        return cls(path.name, st.st_size, mtime, h.hexdigest())
 
 
 @dataclass

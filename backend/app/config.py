@@ -20,6 +20,7 @@ class ConnectorsMode(StrEnum):
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_FIXTURES_DIR = BACKEND_DIR / "tests" / "fixtures" / "snapshot_2026-11-26"
+DEFAULT_SOURCES_FIXTURES_DIR = BACKEND_DIR / "tests" / "fixtures" / "sources_2026-11-26"
 
 
 class Settings(BaseSettings):
@@ -52,6 +53,9 @@ class Settings(BaseSettings):
     # режимы
     connectors_mode: ConnectorsMode = ConnectorsMode.live
     fixtures_dir: Path = DEFAULT_FIXTURES_DIR
+    sources_fixtures_dir: Path = DEFAULT_SOURCES_FIXTURES_DIR  # папка-образец источников для режима fixtures
+    data_dir: Path = BACKEND_DIR / "var"  # файлы, загруженные через интерфейс
+    scheduler_enabled: bool = False
     marketplace_write_enabled: bool = Field(default=False)
 
     # раздача собранного фронтенда
