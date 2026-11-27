@@ -52,6 +52,8 @@ def _snapshot(engine: Engine, sid: int) -> tuple[m.Snapshot, dict[str, m.SourceL
 
 def test_migration_matches_models(migrated: Engine) -> None:
     with migrated.connect() as conn:
+        # если пользователь БД называется ecom, схема ecom — схема по умолчанию ("$user"); сравниваем явно
+        conn.execute(text("SET search_path TO public"))
         ctx = MigrationContext.configure(conn, opts={"include_schemas": True, "version_table_schema": "ecom"})
         diff = [
             d
