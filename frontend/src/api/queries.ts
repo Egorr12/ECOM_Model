@@ -2,6 +2,8 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { api, get, type Params } from "./client";
 import type {
+  ExportBatch,
+  ExportPending,
   Control,
   Dashboard,
   Decision,
@@ -71,6 +73,10 @@ export const usePlanVersions = () => useQuery({ queryKey: ["plan"], queryFn: () 
 export const useUsers = (enabled: boolean) => useQuery({ queryKey: ["users"], queryFn: () => get<User[]>("/users"), enabled });
 export const useDecisions = (params: Params) =>
   useQuery({ queryKey: ["decisions", params], queryFn: () => get<Decision[]>("/decisions", params) });
+export const useExportPending = () => useQuery({ queryKey: ["exports", "pending"], queryFn: () => get<ExportPending[]>("/exports/pending") });
+export const useExports = () => useQuery({ queryKey: ["exports", "list"], queryFn: () => get<ExportBatch[]>("/exports", { limit: 100 }) });
+export const useExport = (id: number | null) =>
+  useQuery({ queryKey: ["exports", "one", id], queryFn: () => get<ExportBatch>(`/exports/${id}`), enabled: id !== null });
 
 /** После изменения данных — перечитать всё зависящее от снапшота. */
 export function useInvalidateAll() {

@@ -1,10 +1,11 @@
-import { Alert, Button, Group, Menu, SegmentedControl, Stack, Text, Title } from "@mantine/core";
+import { Button, Group, Menu, SegmentedControl, Stack, Text, Title } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useState } from "react";
 
 import { ApiError, api } from "../api/client";
 import { useDecisions, useInvalidateAll } from "../api/queries";
 import type { Decision, Row } from "../api/types";
+import { ExportsPanel } from "../components/ExportsPanel";
 import { SimpleTable } from "../components/SimpleTable";
 import { useApprove } from "../hooks/useApprove";
 import { fmtDateTime } from "../lib/format";
@@ -24,13 +25,11 @@ const NEXT: Record<string, { to: string; label: string }[]> = {
     { to: "draft", label: "Вернуть в черновик" },
     { to: "cancelled", label: "Отменить" },
   ],
-  exported: [
-    { to: "done", label: "Отметить «Загружено в кабинет»" },
-    { to: "cancelled", label: "Отменить" },
-  ],
+  // «Загружено в кабинет» отмечается у выгрузки целиком (блок «Выгрузки»), чтобы пошла сверка
+  exported: [{ to: "cancelled", label: "Отменить" }],
 };
 
-/** История решений. Формирование файлов для кабинетов и заявок — этап 6. */
+/** Решения (черновик → утверждено → выгружено → загружено) и выгрузки по утверждённым. */
 export function DecisionsPage() {
   const [status, setStatus] = useState("draft,approved,exported");
   const { data, error } = useDecisions({ status: status || undefined, limit: 2000 });
@@ -75,9 +74,7 @@ export function DecisionsPage() {
           )}
         </Group>
       </Group>
-      <Alert color="blue" py={6}>
-        Файлы для кабинетов WB / Ozon / ЯМ и заявки на пополнение по утверждённым решениям появятся на этапе 6 (нужны актуальные шаблоны кабинетов).
-      </Alert>
+      <ExportsPanel />
       {error && <Text c="red">{error.message}</Text>}
       <SimpleTable
         rows={(data ?? []) as unknown as Row[]}
@@ -96,6 +93,7 @@ export function DecisionsPage() {
           { key: "created_at", title: "Создано", render: (r) => fmtDateTime(r.created_at) },
           { key: "approved_by", title: "Утвердил" },
           { key: "snapshot_id", title: "Снапшот" },
+          { key: "export_id", title: "Выгрузка" },
           {
             key: "_actions",
             title: "",

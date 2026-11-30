@@ -15,7 +15,7 @@ export function useApprove(): { approve: (ids: number[]) => Promise<boolean>; mo
   async function send(ids: number[], confirm: boolean): Promise<"ok" | "over" | "error"> {
     try {
       const r = await post<{ approved: Decision[] }>("/decisions/approve", { ids, confirm_over_cs: confirm });
-      notifications.show({ color: "teal", title: "Утверждено", message: `Решений: ${r.approved.length}. Файл для кабинета — на экране «Решения и выгрузки» (этап 6).` });
+      notifications.show({ color: "teal", title: "Утверждено", message: `Решений: ${r.approved.length}. Файл для кабинета — на экране «Решения и выгрузки».` });
       await invalidate();
       return "ok";
     } catch (e) {

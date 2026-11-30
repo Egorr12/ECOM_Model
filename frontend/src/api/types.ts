@@ -153,3 +153,45 @@ export interface SkuCard {
   history: Row[];
   decisions: Decision[];
 }
+
+export interface ExportPending {
+  kind: string;
+  title: string;
+  decisions: number;
+  skus: number;
+}
+
+export interface ExportLine {
+  platform?: string;
+  article: string;
+  published_before?: number;
+  add?: number;
+  expected?: number;
+  actual?: number | null;
+  match?: boolean | null;
+  [k: string]: unknown;
+}
+
+export interface ExportBatch {
+  id: number;
+  kind: string;
+  file_name: string;
+  rows: number;
+  snapshot_id: number | null;
+  created_by: string | null;
+  created_at: string;
+  done_at: string | null;
+  done_by: string | null;
+  reconcile: { state: "pending" | "ok" | "mismatch" | "n/a"; snapshot_id?: number | null; mismatches?: number };
+  lines?: ExportLine[];
+}
+
+export interface ExportCreated {
+  id: number;
+  kind: string;
+  file_name: string;
+  rows: number;
+  decisions: number[];
+  snapshot_id: number;
+  warnings: string[];
+}

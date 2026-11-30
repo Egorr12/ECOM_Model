@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__
-from app.api import admin, auth_routes, decisions, health, overview, snapshots, tables
+from app.api import admin, auth_routes, decisions, exports, health, overview, snapshots, tables
 from app.config import get_settings
 
 
@@ -40,7 +40,7 @@ def create_app() -> FastAPI:
     )
     app.add_middleware(GZipMiddleware, minimum_size=2048)  # таблица расчёта целиком — ~10 МБ JSON, сжатая ~1 МБ
     app.include_router(health.router, prefix="/api")
-    for r in (auth_routes, snapshots, overview, tables, decisions, admin):
+    for r in (auth_routes, snapshots, overview, tables, decisions, exports, admin):
         app.include_router(r.router, prefix="/api")
 
     dist = settings.frontend_dist

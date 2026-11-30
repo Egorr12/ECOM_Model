@@ -49,7 +49,7 @@ def main() -> int:
             ),
             {"h": hash_password(os.environ.get("E2E_PASSWORD", "e2e-password-1"))},
         )
-        values: dict[str, Any] = dict(conn.execute(text("SELECT key, value FROM ecom.setting")).tuples().all())
+        values: dict[str, Any] = {k: v for k, v in conn.execute(text("SELECT key, value FROM ecom.setting")).all()}
     sid = refresh(engine, source_config(get_settings(), values), RefreshOptions(now=dt.datetime(2026, 11, 26, 16, 17)))
     print(f"e2e: снапшот {sid} готов")
     return 0

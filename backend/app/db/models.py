@@ -436,6 +436,10 @@ class ExportBatch(Base):
     created_by: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[dt.datetime] = mapped_column(TS, server_default=func.now())
     file: Mapped[bytes] = mapped_column(LargeBinary)
+    # ожидаемые значения по строкам файла — для сверки со следующими снапшотами
+    lines: Mapped[list[Any]] = mapped_column(default=list)
+    done_at: Mapped[dt.datetime | None] = mapped_column(TS)
+    done_by: Mapped[str | None] = mapped_column(String(100))
 
 
 class Decision(Base):

@@ -434,3 +434,152 @@ def test_decisions_batch(api: dict[str, Any]) -> None:
     assert len(p.get("/api/decisions", params={"status": "draft"}).json()) == 2
     for i in ids:
         p.delete(f"/api/decisions/{i}")
+
+
+# ------------------------------------------------------------------ выгрузки (этап 6)
+
+
+def _approve(p: TestClient, items: list[dict[str, Any]]) -> list[int]:
+    r = p.post("/api/decisions/batch", json={"items": items})
+    assert r.status_code == 201, r.text
+    ids = [d["id"] for d in r.json()["created"]]
+    ok = p.post("/api/decisions/approve", json={"ids": ids, "confirm_over_cs": True})
+    assert ok.status_code == 200, ok.text
+    return ids
+
+
+def _sheets(content: bytes) -> dict[str, list[tuple[Any, ...]]]:
+    wb = openpyxl.load_workbook(io.BytesIO(content))
+    return {ws.title: [tuple(r) for r in ws.iter_rows(values_only=True)] for ws in wb.worksheets}
+
+
+def test_export_fbs_wb_file_status_and_download(api: dict[str, Any]) -> None:
+    p, v = client(api, "plan1"), client(api, "view1")
+    assert v.post("/api/exports/wb_fbs").status_code == 403
+    assert p.post("/api/exports/lamoda_fbs").status_code == 404
+    assert p.post("/api/exports/wb_fbs").status_code == 422  # нет утверждённых
+    ids = _approve(p, [{"kind": "fbs", "platform": "WB", "article": "M511704", "qty": 10},
+                       {"kind": "fbs", "platform": "WB", "article": "M511702", "qty": 50},
+                       {"kind": "fbs", "platform": "WB", "article": "M511702", "qty": 5},
+                       {"kind": "fbs", "platform": "Ozon", "article": "M511702", "qty": 7}])  # fmt: skip
+    pend = {x["kind"]: x for x in v.get("/api/exports/pending").json()}
+    assert (pend["wb_fbs"]["decisions"], pend["wb_fbs"]["skus"], pend["ozon_fbs"]["decisions"]) == (3, 2, 1)
+    assert pend["replenishment"]["decisions"] == 0 and pend["wb_fbs"]["title"] == "WB FBS"
+    r = p.post("/api/exports/wb_fbs")
+    assert r.status_code == 201, r.text
+    out = r.json()
+    assert out["rows"] == 2 and sorted(out["decisions"]) == sorted(ids[:3]) and out["file_name"].startswith("WB_FBS_")
+    f = v.get(f"/api/exports/{out['id']}/file")
+    assert f.status_code == 200 and "attachment" in f.headers["content-disposition"]
+    # кабинет заменяет остаток: количество = текущая публикация с ЦС ДМД + добавка; одна строка на артикул
+    pub = {r["article"]: r["fbs_dmd"] or 0 for r in v.get("/api/fbs", params={"platform": "WB", "limit": 5000}).json()["rows"]
+           if r["article"] in ("M511702", "M511704")}  # fmt: skip
+    assert pub["M511702"] > 0  # в образце источников у M511702 есть публикация WB FBS
+    assert _sheets(f.content) == {"Остатки": [("Баркод", "Количество"), ("4650017012259", pub["M511702"] + 55),
+                                              ("4650017012273", pub["M511704"] + 10)]}  # fmt: skip
+    ds = {d["id"]: d for d in p.get("/api/decisions").json()}
+    assert all(ds[i]["status"] == "exported" for i in ids[:3]) and ds[ids[3]]["status"] == "approved"
+    assert p.post("/api/exports/wb_fbs").status_code == 422  # уже выгружены
+    oz = p.post("/api/exports/ozon_fbs").json()
+    assert _sheets(v.get(f"/api/exports/{oz['id']}/file").content)["Остатки"] == [
+        ("Склад", "Артикул", "Количество"), ("Домодедово FBS", "M511702", 7)]  # fmt: skip
+    hist = v.get("/api/exports").json()
+    assert [h["id"] for h in hist[:2]] == [oz["id"], out["id"]]
+    assert hist[1]["reconcile"]["state"] == "pending" and hist[1]["created_by"] == "plan1"
+    one = v.get(f"/api/exports/{out['id']}").json()
+    assert one["lines"][0] == {"platform": "WB", "article": "M511702", "published_before": pub["M511702"], "add": 55.0,
+                               "expected": pub["M511702"] + 55, "actual": None, "match": None}  # fmt: skip
+    assert v.post(f"/api/exports/{out['id']}/done").status_code == 403
+    done = p.post(f"/api/exports/{out['id']}/done").json()
+    assert done["done_by"] == "plan1" and done["done_at"]
+    assert p.post(f"/api/exports/{out['id']}/done").status_code == 409
+    ds = {d["id"]: d for d in p.get("/api/decisions").json()}
+    assert all(ds[i]["status"] == "done" for i in ids[:3])
+    with api["engine"].connect() as conn:
+        acts = conn.execute(select(m.AuditLog.action).where(m.AuditLog.entity == "export_batch")).scalars().all()
+    assert acts.count("export") >= 2 and "export_done" in acts
+
+
+def test_export_reconcile_with_next_snapshot(api: dict[str, Any]) -> None:
+    p = client(api, "plan1")
+    _approve(p, [{"kind": "fbs", "platform": "ЯМ", "article": "M511702", "qty": 3}])
+    b = p.post("/api/exports/ym_fbs").json()
+    p.post(f"/api/exports/{b['id']}/done")
+    sid = refresh(api["engine"], sources_config(), RefreshOptions(trigger="recalc", recalc_only=True))
+    rec = p.get(f"/api/exports/{b['id']}").json()
+    # кабинет не обновился (в новом снапшоте публикация та же) → расхождение по строке
+    assert rec["reconcile"] == {"state": "mismatch", "snapshot_id": sid, "mismatches": 1}
+    assert rec["lines"][0]["actual"] == 0.0 and rec["lines"][0]["match"] is False
+    with api["engine"].begin() as conn:  # как если бы кабинет показал ожидаемое
+        conn.execute(text("UPDATE ecom.export_batch SET lines = jsonb_set(lines, '{0,expected}', '0') WHERE id = :i"),
+                     {"i": b["id"]})  # fmt: skip
+    assert p.get(f"/api/exports/{b['id']}").json()["reconcile"]["state"] == "ok"
+
+
+def test_export_fbs_adds_to_current_publication(api: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.api import exports
+
+    monkeypatch.setattr(exports, "publications", lambda sid: {("ЯМ", "M511704"): 12.0})
+    p = client(api, "plan1")
+    _approve(p, [{"kind": "fbs", "platform": "ЯМ", "article": "M511704", "qty": 6}])
+    b = p.post("/api/exports/ym_fbs").json()
+    assert _sheets(p.get(f"/api/exports/{b['id']}/file").content)["Остатки"] == [
+        ("Ваш SKU", "Доступное количество"), ("M511704", 18)]  # fmt: skip
+    assert p.get(f"/api/exports/{b['id']}").json()["lines"][0]["published_before"] == 12.0
+
+
+def test_export_blocks_barcode_and_template(api: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from app.api import exports
+
+    p, a = client(api, "plan1"), client(api, "admin1")
+    ids = _approve(p, [{"kind": "fbs", "platform": "WB", "article": "M513316Э", "qty": 2}])
+    r = p.post("/api/exports/wb_fbs")
+    assert r.status_code == 422 and "M513316Э" in r.json()["detail"]
+    monkeypatch.setattr(exports, "compute_quality", lambda sid: SimpleNamespace(blocked=["WB·FBS"]))
+    r = p.post("/api/exports/wb_fbs")
+    assert r.status_code == 409 and "WB·FBS" in r.json()["detail"]
+    monkeypatch.undo()
+    p.patch(f"/api/decisions/{ids[0]}", json={"status": "cancelled"})
+    # шаблон кабинета меняется параметром, без правки кода
+    tpl = {x["key"]: x for x in p.get("/api/settings").json()}["export_templates"]["value"]
+    new = {**tpl, "ym_fbs": {"sheet": "Stocks", "columns": [["qty", "Остаток"], ["article", "SKU"]]}}
+    assert a.put("/api/settings", json={"values": {"export_templates": new}}).status_code == 200
+    _approve(p, [{"kind": "fbs", "platform": "ЯМ", "article": "M511702", "qty": 4}])
+    b = p.post("/api/exports/ym_fbs").json()
+    assert _sheets(p.get(f"/api/exports/{b['id']}/file").content) == {"Stocks": [("Остаток", "SKU"), (4, "M511702")]}
+    bad = {**tpl, "ym_fbs": {"columns": [["price", "Цена"]]}}
+    a.put("/api/settings", json={"values": {"export_templates": bad}})
+    _approve(p, [{"kind": "fbs", "platform": "ЯМ", "article": "M511702", "qty": 1}])
+    r = p.post("/api/exports/ym_fbs")
+    assert r.status_code == 422 and "price" in r.json()["detail"]
+    a.put("/api/settings", json={"values": {"export_templates": tpl}})
+    assert p.post("/api/exports/ym_fbs").status_code == 201
+
+
+def test_export_replenishment_sheets_and_boxes(api: dict[str, Any]) -> None:
+    p, v = client(api, "plan1"), client(api, "view1")
+
+    def first(platform: str) -> dict[str, Any]:
+        q = {"action": "Допоставить", "platform": platform, "channel": "FBO", "limit": 200}
+        return next(r for r in v.get("/api/calc", params=q).json()["rows"] if r["pack_qty"] > 1)
+
+    r1, r2 = first("Ozon"), first("WB")
+    _approve(p, [
+        {"kind": "replenishment", "platform": "Ozon", "channel": "FBO", "location": r1["location"], "article": r1["article"],
+         "qty": r1["pack_qty"] + 1, "comment": "срочно"},
+        {"kind": "replenishment", "platform": "WB", "channel": "FBO", "location": r2["location"], "article": r2["article"],
+         "qty": r2["pack_qty"] * 2},
+    ])  # fmt: skip
+    out = p.post("/api/exports/replenishment").json()
+    assert out["rows"] == 2 and any("не кратно коробу" in w for w in out["warnings"])
+    sheets = _sheets(v.get(f"/api/exports/{out['id']}/file").content)
+    assert len(sheets) == 2 and list(sheets) == sorted(sheets)
+    oz = sheets[f"Ozon FBO {r1['location']}"[:31]]
+    assert oz[0] == ("Площадка", "Канал", "Локация", "Артикул", "Наименование", "Кол-во, шт", "Кратность", "Коробов",
+                     "Комментарий")  # fmt: skip
+    assert oz[1][3] == r1["article"] and oz[1][5] == r1["pack_qty"] + 1 and oz[1][7] == 2 and oz[1][8] == "срочно"
+    wb = next(v for k, v in sheets.items() if k.startswith("WB FBO"))
+    assert wb[1][7] == 2 and wb[1][4] == r2["name"]
+    assert v.get(f"/api/exports/{out['id']}").json()["reconcile"]["state"] == "n/a"

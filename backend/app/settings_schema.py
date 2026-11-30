@@ -152,6 +152,35 @@ PARAMS: list[Param] = [
         "Этап «Заявка» старше — предупреждение",
         in_workbook=False,
     ),
+    Param(
+        "export_templates",
+        "Шаблоны выгрузок",
+        "dict",
+        {
+            # колонки — список пар [поле, заголовок]: jsonb не хранит порядок ключей словаря
+            "wb_fbs": {"sheet": "Остатки", "columns": [["barcode", "Баркод"], ["qty", "Количество"]]},
+            "ozon_fbs": {
+                "sheet": "Остатки",
+                "columns": [["warehouse", "Склад"], ["article", "Артикул"], ["qty", "Количество"]],
+            },
+            "ym_fbs": {"sheet": "Остатки", "columns": [["article", "Ваш SKU"], ["qty", "Доступное количество"]]},
+            "replenishment": {
+                "columns": [
+                    ["platform", "Площадка"],
+                    ["channel", "Канал"],
+                    ["location", "Локация"],
+                    ["article", "Артикул"],
+                    ["name", "Наименование"],
+                    ["qty", "Кол-во, шт"],
+                    ["pack_qty", "Кратность"],
+                    ["boxes", "Коробов"],
+                    ["comment", "Комментарий"],
+                ]
+            },
+        },
+        "Листы и заголовки файлов для кабинетов и заявок: поля фиксированы, заголовки и порядок — любые (Ф5)",
+        in_workbook=False,
+    ),
 ]
 PARAMS_BY_KEY = {p.key: p for p in PARAMS}
 PARAMS_BY_LABEL = {p.label: p for p in PARAMS}
