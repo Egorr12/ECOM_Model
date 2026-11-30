@@ -57,6 +57,23 @@ PARAMS: list[Param] = [
         "Если для площадки × ABC нет норматива",
         in_workbook=False,
     ),
+    # решения владельца, ждущие ответа: по умолчанию — поведение книги (Р1, Р2 в docs/ECOM_запросы_владельцу)
+    Param(
+        "fbs_cover_first",
+        "Очередь FBS: сначала строки с подстраховкой",
+        "bool",
+        False,
+        "Нет = как в книге («Нет» раньше «Да», Э1-5); Да = сначала «Нужна подстраховка = Да»",
+        in_workbook=False,
+    ),
+    Param(
+        "clip_negative_stock",
+        "Обрезать отрицательные остатки до нуля",
+        "bool",
+        False,
+        "Нет = как в M-коде; Да = как в ТЗ: в расчёте отрицательные остатки ограничиваются нулём (Э1-7)",
+        in_workbook=False,
+    ),
     # нет в книге: источники и контроль качества (ТЗ, «Источники данных», «Контроль качества»)
     Param(
         "source_stale_hours",
@@ -175,4 +192,6 @@ def calc_settings(values: dict[str, Any]) -> CalcSettings:
         channel_shares_from_db=bool(v["channel_shares_from_db"]),
         min_orders_for_sku_share=float(v["min_orders_for_sku_share"]),
         fbs_default_risk_dos=float(v["fbs_default_risk_dos"]),
+        fbs_cover_first=bool(v["fbs_cover_first"]),
+        clip_negative_stock=bool(v["clip_negative_stock"]),
     )

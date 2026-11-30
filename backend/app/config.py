@@ -56,6 +56,7 @@ class Settings(BaseSettings):
     sources_fixtures_dir: Path = DEFAULT_SOURCES_FIXTURES_DIR  # папка-образец источников для режима fixtures
     data_dir: Path = BACKEND_DIR / "var"  # файлы, загруженные через интерфейс
     scheduler_enabled: bool = False
+    cookie_secure: bool = False  # true, если приложение открыто по HTTPS
     marketplace_write_enabled: bool = Field(default=False)
 
     # раздача собранного фронтенда

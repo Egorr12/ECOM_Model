@@ -477,3 +477,16 @@ class AuditLog(Base):
     entity_id: Mapped[str | None] = mapped_column(String(100))
     before: Mapped[Any] = mapped_column(JSONB, nullable=True)
     after: Mapped[Any] = mapped_column(JSONB, nullable=True)
+
+
+class QualityOverride(Base):
+    """Ручное снятие блокировки качества на снапшоте (с обязательным комментарием)."""
+
+    __tablename__ = "quality_override"
+    __table_args__ = (UniqueConstraint("snapshot_id", "block"),)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    snapshot_id: Mapped[int] = _snap_fk()
+    block: Mapped[str] = mapped_column(String(40))
+    comment: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[dt.datetime] = mapped_column(TS, server_default=func.now())

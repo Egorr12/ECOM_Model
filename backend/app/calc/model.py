@@ -27,6 +27,8 @@ class CalcSettings:
     channel_shares_from_db: bool  # «Доли каналов из БД»
     min_orders_for_sku_share: float  # «Мин. заказов для доли SKU, шт» (≥ 30)
     fbs_default_risk_dos: float  # «Порог риска FBS по умолчанию, DOS» (если норматив не найден)
+    fbs_cover_first: bool  # «Очередь FBS: сначала строки с подстраховкой» (Э1-5)
+    clip_negative_stock: bool  # «Обрезать отрицательные остатки до нуля» (Э1-7)
 
 
 @dataclass(frozen=True)

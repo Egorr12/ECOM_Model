@@ -124,16 +124,18 @@ def fbs_queue(
             "barcode": q["barcode"].astype("string"),
         }
     )
-    return sort_fbs_queue(out)
+    return sort_fbs_queue(out, settings.fbs_cover_first)
 
 
-def sort_fbs_queue(out: pd.DataFrame) -> pd.DataFrame:
+def sort_fbs_queue(out: pd.DataFrame, cover_first: bool = False) -> pd.DataFrame:
     """Порядок как в M-коде: сигнал → «Нужна подстраховка» по убыванию → ABC → площадка → артикул.
 
     В M-коде сортируется текст «Да»/«Нет» по убыванию, поэтому «Нет» оказывается раньше «Да».
     Повторяем буквально, чтобы совпасть с эталоном; вопрос владельцу — Э1-5.
+    С параметром cover_first строки «Нужна подстраховка = Да» идут первыми.
     """
     rank = out["abc"].map(rules.ABC_RANK).fillna(4)
-    out = out.assign(_r=rank, _cover_first=out["needs_cover"])  # False («Нет») раньше True («Да»)
+    key = ~out["needs_cover"] if cover_first else out["needs_cover"]  # сортировка по возрастанию: False раньше True
+    out = out.assign(_r=rank, _cover_first=key)
     out = out.sort_values(["signal", "_cover_first", "_r", "platform", "article"], kind="stable")
     return out.drop(columns=["_r", "_cover_first"]).reset_index(drop=True)

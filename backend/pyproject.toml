@@ -17,6 +17,7 @@ dependencies = [
     "pandas>=2.2,<3",
     "pyarrow>=18",
     "python-multipart>=0.0.34",
+    "argon2-cffi>=25.1.0",
 ]
 
 [dependency-groups]

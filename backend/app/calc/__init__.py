@@ -36,7 +36,7 @@ def calc(
 ) -> CalcResult:
     """Полный расчёт снапшота. Шаги идут строго в порядке ТЗ («Расчётное ядро», 1–10)."""
     warnings: list[str] = []
-    stock = normalize_stock(stock_raw, supply_raw, sku, refs)  # 1
+    stock = normalize_stock(stock_raw, supply_raw, sku, refs, settings.clip_negative_stock)  # 1
     plan_pp = plan_by_platform(plan, settings)  # 2
     demand = demand_rows(plan_pp, sku, refs, settings)  # 3–5
     rows = build_calc_rows(stock, demand, sku, refs, settings)  # 6–8

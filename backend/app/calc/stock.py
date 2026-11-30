@@ -102,8 +102,13 @@ def _map_warehouses(df: pd.DataFrame, refs: Refs) -> pd.DataFrame:
     return m.drop(columns=["_wh", "_wloc", "_counted", "location_src"])
 
 
-def normalize_stock(stock_raw: pd.DataFrame, supply_raw: pd.DataFrame, sku: pd.DataFrame, refs: Refs) -> pd.DataFrame:
-    """Стандартные строки остатка + поступления → нормализованный сток (аналог д_Сток)."""
+def normalize_stock(
+    stock_raw: pd.DataFrame, supply_raw: pd.DataFrame, sku: pd.DataFrame, refs: Refs, clip_negative: bool = False
+) -> pd.DataFrame:
+    """Стандартные строки остатка + поступления → нормализованный сток (аналог д_Сток).
+
+    clip_negative — отрицательные количества ограничиваются нулём (ТЗ, «Контроль качества»; Э1-7).
+    """
     cols = ["platform", "channel", "location_src", "warehouse_src", "article", "indicator", "qty", "physical",
             "source", "loaded_at"]  # fmt: skip
     parts = [f[cols] for f in (stock_raw, supplies_to_stock(supply_raw)) if not f.empty]
@@ -111,6 +116,8 @@ def normalize_stock(stock_raw: pd.DataFrame, supply_raw: pd.DataFrame, sku: pd.D
     for c in ["platform", "channel", "location_src", "warehouse_src", "article", "indicator", "source"]:
         df[c] = df[c].astype("string")
     df["physical"] = df["physical"].astype(bool)
+    if clip_negative:
+        df["qty"] = df["qty"].clip(lower=0)
     df = _map_warehouses(_map_clients(df, refs), refs).rename(columns={"warehouse_src": "warehouse"})
 
     attrs = sku[["article", "name", "status_1c", "abc_ozon", "abc_wb", "abc_ym"]].drop_duplicates("article")

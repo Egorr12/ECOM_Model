@@ -5,7 +5,7 @@ from collections.abc import Iterator
 import pytest
 
 from app import config
-from app.cli import NOT_READY_EXIT, main
+from app.cli import main
 from app.db import session
 
 
@@ -26,10 +26,6 @@ def test_check_connections_reports_each_source(capsys: pytest.CaptureFixture[str
     out = capsys.readouterr().out
     assert "ОШИБКА  БД приложения: DATABASE_URL не задан" in out
     assert "OK      ФФ Казань" in out and "OK      1С: ЦС Домодедово" in out
-
-
-def test_create_user_not_ready_yet() -> None:
-    assert main(["create-user", "--login", "u", "--role", "viewer"]) == NOT_READY_EXIT
 
 
 @pytest.mark.parametrize("argv", [["import-excel", "x.xlsx"], ["refresh", "--wait"]])

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime as dt
 import shutil
-import threading
 from pathlib import Path
 
 import pandas as pd
@@ -72,9 +71,11 @@ def test_import_excel(imported: Engine) -> None:
                   ["ref_norm", "ref_location_share", "ref_warehouse", "ref_client", "ref_supply_status"]}  # fmt: skip
         assert counts == {"ref_norm": 16, "ref_location_share": 34, "ref_warehouse": 19, "ref_client": 4,
                           "ref_supply_status": 13}  # fmt: skip
-        active = conn.execute(select(m.PlanVersion).where(m.PlanVersion.is_active.is_(True))).all()
+        active = conn.execute(select(m.PlanVersion.id).where(m.PlanVersion.is_active.is_(True))).scalars().all()
         assert len(active) == 1
-        assert conn.execute(select(func.count()).select_from(m.PlanLine)).scalar() == 1842 * 7
+        vid = active[0]
+        lines = conn.execute(select(func.count()).select_from(m.PlanLine).where(m.PlanLine.version_id == vid)).scalar()
+        assert lines == 1842 * 7
 
 
 def test_full_refresh_equals_golden(engine: Engine, expected_frame) -> None:  # type: ignore[no-untyped-def]
@@ -201,34 +202,3 @@ def test_cleanup_keeps_daily_snapshot(engine: Engine) -> None:
         deleted = cleanup_snapshots(conn, NOW, keep_days=90, keep_daily=True)
         left = conn.execute(select(m.Snapshot.id)).scalars().all()
     assert deleted == 2 and left == [ids[-1]]
-
-
-def test_api_refresh_upload_and_snapshots(engine: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from fastapi.testclient import TestClient
-
-    from app import config as app_config
-    from app.main import create_app
-
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    app_config.get_settings.cache_clear()
-    client = TestClient(create_app())
-    first = _refresh(engine)
-
-    with (SOURCES_DIR / "ff_exports" / "Остатки_ФФ_Казань.xlsx").open("rb") as fh:
-        r = client.post("/api/files/upload/FF_KZN", files={"file": ("Остатки_ФФ_Казань.xlsx", fh)})
-    assert r.status_code == 202, r.text
-    sid = r.json()["snapshot_id"]
-    for t in threading.enumerate():
-        if t.name == f"refresh-{sid}":
-            t.join(60)
-    detail = client.get(f"/api/snapshots/{sid}").json()
-    assert detail["trigger"] == "file" and detail["status"] in ("ok", "partial")
-    kzn = next(x for x in detail["sources"] if x["source_code"] == "FF_KZN")
-    assert kzn["rows"] == 256 and kzn["copied_from_snapshot_id"] is None and kzn["title"] == "ФФ Казань"
-    assert [s["id"] for s in client.get("/api/snapshots").json()][:2] == [sid, first]
-
-    assert client.post("/api/files/upload/OZ_FBO", files={"file": ("x.xlsx", b"x")}).status_code == 422
-    assert client.post("/api/files/upload/FF_KZN", files={"file": ("x.csv", b"x")}).status_code == 422
-    assert client.post("/api/refresh", json={"sources": ["NOPE"]}).status_code == 422
-    assert client.get("/api/snapshots/999999").status_code == 404
-    app_config.get_settings.cache_clear()

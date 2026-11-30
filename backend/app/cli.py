@@ -10,16 +10,6 @@ from typing import Any
 
 from app.config import get_settings
 
-NOT_READY_EXIT = 2
-
-
-def _not_ready(stage: int) -> Callable[[argparse.Namespace], int]:
-    def run(_: argparse.Namespace) -> int:
-        print(f"Команда ещё не реализована: появится на этапе {stage}.", file=sys.stderr)
-        return NOT_READY_EXIT
-
-    return run
-
 
 def check_connections(_: argparse.Namespace) -> int:
     """БД приложения, папки и файлы источников; API и КХД — с этапа 3."""
@@ -146,6 +136,49 @@ def refresh(args: argparse.Namespace) -> int:
     return 0 if snap.status in ("ok", "partial") else 1
 
 
+def create_user(args: argparse.Namespace) -> int:
+    import getpass
+
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from app.audit import audit
+    from app.auth import hash_password
+    from app.db import models as m
+    from app.db.session import get_engine
+
+    if args.password_stdin:
+        password = sys.stdin.readline().rstrip("\n")
+    else:
+        password = getpass.getpass("Пароль: ")
+        if password != getpass.getpass("Ещё раз: "):
+            print("Пароли не совпадают", file=sys.stderr)
+            return 1
+    try:
+        ph = hash_password(password)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 1
+    engine = get_engine()
+    with Session(engine) as s:
+        u = s.scalar(select(m.AppUser).where(m.AppUser.login == args.login))
+        created = u is None
+        if u is None:
+            u = m.AppUser(login=args.login, name=args.name, role=args.role, password_hash=ph, active=True)
+            s.add(u)
+        else:
+            u.role, u.password_hash, u.active = args.role, ph, True
+            if args.name:
+                u.name = args.name
+        s.commit()
+        uid = u.id
+    with engine.begin() as conn:
+        audit(conn, "cli", "user_create" if created else "user_update", "app_user", uid,
+              after={"login": args.login, "role": args.role})  # fmt: skip
+    print(f"Пользователь {args.login} {'создан' if created else 'обновлён'}: роль {args.role}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m app.cli", description="ECOM Control Tower")
     sub = p.add_subparsers(dest="command", required=True)
@@ -166,10 +199,14 @@ def build_parser() -> argparse.ArgumentParser:
     ref.add_argument("--user", default="cli")
     ref.set_defaults(func=refresh)
 
-    usr = sub.add_parser("create-user", help="создать пользователя (этап 4)")
+    usr = sub.add_parser("create-user", help="создать пользователя или сменить ему роль и пароль")
     usr.add_argument("--login", required=True)
     usr.add_argument("--role", choices=["viewer", "planner", "admin"], required=True)
-    usr.set_defaults(func=_not_ready(4))
+    usr.add_argument("--name")
+    usr.add_argument(
+        "--password-stdin", action="store_true", help="прочитать пароль из stdin (иначе — запрос в терминале)"
+    )
+    usr.set_defaults(func=create_user)
     return p
 
 

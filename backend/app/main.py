@@ -6,11 +6,12 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import __version__
-from app.api import health, snapshots
+from app.api import admin, auth_routes, decisions, health, overview, snapshots, tables
 from app.config import get_settings
 
 
@@ -37,8 +38,10 @@ def create_app() -> FastAPI:
         openapi_url="/api/openapi.json",
         redoc_url=None,
     )
+    app.add_middleware(GZipMiddleware, minimum_size=2048)  # таблица расчёта целиком — ~10 МБ JSON, сжатая ~1 МБ
     app.include_router(health.router, prefix="/api")
-    app.include_router(snapshots.router, prefix="/api")
+    for r in (auth_routes, snapshots, overview, tables, decisions, admin):
+        app.include_router(r.router, prefix="/api")
 
     dist = settings.frontend_dist
     if (dist / "index.html").is_file():

@@ -17,6 +17,7 @@ import pandas as pd
 from openpyxl.utils import range_boundaries
 from sqlalchemy import Connection, insert, update
 
+from app.audit import audit
 from app.calc.normalize import norm_article, norm_platform
 from app.calc.snapshot_io import plan_long, refs_from_book, setting_values_from_params
 from app.db import models as m
@@ -97,22 +98,6 @@ def save_plan(
     if records:
         conn.execute(insert(m.PlanLine), records)
     return int(vid)
-
-
-def audit(
-    conn: Connection,
-    user: str | None,
-    action: str,
-    entity: str,
-    entity_id: str | None = None,
-    before: Any = None,
-    after: Any = None,
-) -> None:
-    conn.execute(
-        insert(m.AuditLog).values(
-            user=user, action=action, entity=entity, entity_id=entity_id, before=before, after=after
-        )
-    )
 
 
 def import_excel(conn: Connection, path: Path, user: str | None = None) -> ImportSummary:

@@ -27,7 +27,7 @@ def settings(**kw: Any) -> CalcSettings:
     base: dict[str, Any] = dict(
         plan_month=dt.date(2026, 12, 1), min_demand_per_day=0.2, pack_round_threshold=0.5,
         soh_in_cs_resource=False, channel_shares_from_db=False, min_orders_for_sku_share=30,
-        fbs_default_risk_dos=14,
+        fbs_default_risk_dos=14, fbs_cover_first=False, clip_negative_stock=False,
     )  # fmt: skip
     return CalcSettings(**(base | kw))
 
@@ -341,3 +341,21 @@ def test_calc_is_pure_and_deterministic() -> None:
     b = calc(inp.stock_raw, inp.supply_raw, inp.sku, inp.plan, inp.settings, inp.refs)
     pd.testing.assert_frame_equal(a.calc_row, b.calc_row)
     assert np.isfinite(a.calc_row["dos_now"].dropna()).all()
+
+
+def test_fbs_cover_first_switch() -> None:
+    from app.calc.fbs import sort_fbs_queue
+
+    q = pd.DataFrame({"signal": ["1"] * 3, "needs_cover": [False, True, False], "abc": ["A", "B", "C"],
+                      "platform": ["Ozon"] * 3, "article": ["M1", "M2", "M3"]})  # fmt: skip
+    assert sort_fbs_queue(q)["article"].tolist() == ["M1", "M3", "M2"]  # как в книге: «Нет» раньше «Да»
+    assert sort_fbs_queue(q, cover_first=True)["article"].tolist() == ["M2", "M1", "M3"]
+
+
+def test_clip_negative_stock_switch() -> None:
+    from app.calc.stock import normalize_stock
+
+    raw = _raw_stock([{"platform": "ЦС", "channel": "ЦС", "location_src": "ДМД", "warehouse_src": "Домодедово",
+                       "article": "M1", "indicator": "Доступно", "qty": -5}])  # fmt: skip
+    assert normalize_stock(raw, _empty_supply(), _sku(["M1"]), refs())["qty"].tolist() == [-5.0]
+    assert normalize_stock(raw, _empty_supply(), _sku(["M1"]), refs(), clip_negative=True)["qty"].tolist() == [0.0]

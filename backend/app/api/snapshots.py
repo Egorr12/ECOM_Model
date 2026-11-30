@@ -1,7 +1,4 @@
-"""Снапшоты, запуск обновления и ручная загрузка файла-источника.
-
-Роли и вход появятся на этапе 4; до него эти эндпоинты доступны без авторизации только во внутренней сети.
-"""
+"""Снапшоты, запуск обновления и ручная загрузка файла-источника (смотреть — viewer, запускать — planner)."""
 
 from __future__ import annotations
 
@@ -15,6 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.deps import Planner, Viewer
 from app.config import get_settings
 from app.connectors.registry import SOURCES_BY_CODE
 from app.db import models as m
@@ -70,14 +68,14 @@ def _snap(s: m.Snapshot) -> dict[str, Any]:
 
 
 @router.get("/snapshots", response_model=list[SnapshotOut])
-def list_snapshots(limit: int = 50) -> list[dict[str, Any]]:
+def list_snapshots(_: Viewer, limit: int = 50) -> list[dict[str, Any]]:
     with Session(get_engine()) as session:
         rows = session.scalars(select(m.Snapshot).order_by(m.Snapshot.id.desc()).limit(min(limit, 500))).all()
         return [_snap(s) for s in rows]
 
 
 @router.get("/snapshots/{snapshot_id}", response_model=SnapshotDetail)
-def get_snapshot(snapshot_id: int) -> dict[str, Any]:
+def get_snapshot(snapshot_id: int, _: Viewer) -> dict[str, Any]:
     with Session(get_engine()) as session:
         s = session.get(m.Snapshot, snapshot_id)
         if s is None:
@@ -106,18 +104,21 @@ def _start(opts: RefreshOptions) -> int:
 
 
 @router.post("/refresh", response_model=RefreshOut, status_code=202)
-def post_refresh(body: RefreshIn) -> RefreshOut:
+def post_refresh(body: RefreshIn, user: Planner) -> RefreshOut:
     unknown = [c for c in body.sources or [] if c not in SOURCES_BY_CODE]
     if unknown:
         raise HTTPException(422, f"Неизвестные источники: {', '.join(unknown)}")
     opts = RefreshOptions(
-        trigger="recalc" if body.recalc_only else "manual", sources=body.sources, recalc_only=body.recalc_only
+        trigger="recalc" if body.recalc_only else "manual",
+        sources=body.sources,
+        recalc_only=body.recalc_only,
+        user=user.login,
     )
     return RefreshOut(snapshot_id=_start(opts))
 
 
 @router.post("/files/upload/{source}", response_model=RefreshOut, status_code=202)
-async def upload_file(source: str, file: Annotated[UploadFile, File()]) -> RefreshOut:
+async def upload_file(source: str, file: Annotated[UploadFile, File()], user: Planner) -> RefreshOut:
     """Ручная загрузка файла-источника (если папка недоступна): тот же парсер, частичное обновление."""
     spec = SOURCES_BY_CODE.get(source)
     if spec is None or spec.group != "file" or spec.file is None:
@@ -134,5 +135,5 @@ async def upload_file(source: str, file: Annotated[UploadFile, File()]) -> Refre
     safe = re.sub(r"[^\w.\- ]", "_", Path(spec.file.file_name).stem)
     path = folder / f"{safe}_{stamp}{suffix}"
     path.write_bytes(data)
-    opts = RefreshOptions(trigger="file", sources=[source], source_overrides={source: path})
+    opts = RefreshOptions(trigger="file", sources=[source], source_overrides={source: path}, user=user.login)
     return RefreshOut(snapshot_id=_start(opts))
