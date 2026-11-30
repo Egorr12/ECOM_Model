@@ -40,6 +40,9 @@ SUPPLY_RU = {
 def _calc(sid: int) -> pd.DataFrame:
     df = frame("calc_row", sid)
     df["_target_exact"] = df["demand_day_exact"] * df["dos_target"]
+    # коробов: потребность и «можно с ЦС» уже кратны коробу, поэтому деление даёт целые коробы
+    df["boxes_need"] = df["need_rounded"] / df["pack_qty"]
+    df["boxes_can"] = df["can_from_cs"] / df["pack_qty"]
     return df
 
 
@@ -93,6 +96,8 @@ CALC = TableSpec(
         "need",
         "need_rounded",
         "can_from_cs",
+        "boxes_need",
+        "boxes_can",
         "cs_limited",
     ),
     ratios={

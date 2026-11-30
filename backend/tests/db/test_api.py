@@ -146,6 +146,8 @@ def test_calc_totals_match_spec_control_figures(api: dict[str, Any]) -> None:
         assert (g["available"], g["need_rounded"], g["can_from_cs"]) == (a, n, c)
         assert g["demand_day"] == pytest.approx(d, abs=0.01)
     assert "demand_day_exact" not in r["rows"][0] and "_target_exact" not in r["rows"][0]
+    oz = next(g for g in r["groups"] if g["platform"] == "Ozon")
+    assert oz["boxes_need"] == int(oz["boxes_need"]) and 0 < oz["boxes_can"] <= oz["boxes_need"]
 
 
 def test_group_dos_is_sum_over_sum_not_average(api: dict[str, Any]) -> None:
@@ -415,3 +417,20 @@ def test_upload_file_refresh_and_snapshots(api: dict[str, Any]) -> None:
     with api["engine"].connect() as conn:
         who = conn.execute(select(m.Snapshot.created_by).where(m.Snapshot.id == sid)).scalar()
     assert who == "plan1"
+
+
+def test_decisions_batch(api: dict[str, Any]) -> None:
+    p = client(api, "plan1")
+    r = p.post("/api/decisions/batch", json={"items": [
+        {"kind": "fbs", "platform": "WB", "article": "M511702", "qty": 3},
+        {"kind": "fbs", "platform": "Ozon", "article": "M511704", "qty": 4},
+    ]})  # fmt: skip
+    assert r.status_code == 201, r.text
+    ids = [d["id"] for d in r.json()["created"]]
+    assert len(ids) == 2
+    bad = p.post("/api/decisions/batch", json={"items": [{"kind": "fbs", "platform": "WB", "article": "M511702", "qty": 1},
+                                                        {"kind": "fbs", "platform": "Lamoda", "article": "M1", "qty": 1}]})  # fmt: skip
+    assert bad.status_code == 422  # всё или ничего
+    assert len(p.get("/api/decisions", params={"status": "draft"}).json()) == 2
+    for i in ids:
+        p.delete(f"/api/decisions/{i}")

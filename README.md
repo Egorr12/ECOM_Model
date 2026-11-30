@@ -14,6 +14,15 @@ make install   # uv sync + npm ci
 make test      # pytest + vitest
 make lint      # ruff, mypy, eslint, tsc
 make dev       # docker compose: postgres + backend + vite (CONNECTORS_MODE=fixtures)
+make e2e       # Playwright: вход → Пульт → FBS → утверждение (база ecom_e2e пересоздаётся)
+```
+
+Первый вход в dev-окружении:
+
+```bash
+docker compose -f deploy/docker-compose.dev.yml exec backend uv run python -m app.cli import-excel tests/fixtures/source/ECOM_Monitor_2026-11-26.xlsx
+docker compose -f deploy/docker-compose.dev.yml exec backend uv run python -m app.cli create-user --login admin --role admin
+docker compose -f deploy/docker-compose.dev.yml exec backend uv run python -m app.cli refresh
 ```
 
 Бэкенд: http://localhost:8080/api/docs, фронтенд (dev): http://localhost:5173.

@@ -139,6 +139,39 @@ def create_decision(body: DecisionIn, user: Planner, sid: SnapshotId) -> dict[st
     return {**out, "warnings": warnings}
 
 
+class BatchIn(BaseModel):
+    items: list[DecisionIn] = Field(min_length=1, max_length=5000)
+
+
+@router.post("/decisions/batch", status_code=201)
+def create_batch(body: BatchIn, user: Planner, sid: SnapshotId) -> dict[str, Any]:
+    """Много черновиков одной транзакцией (ввод количеств в очереди FBS и на экране пополнения)."""
+    prepared = [(item, *_normalize(item, sid)) for item in body.items]
+    with Session(get_engine()) as s:
+        objs = [
+            m.Decision(
+                kind=item.kind,
+                snapshot_id=sid,
+                qty=float(item.qty),
+                comment=item.comment,
+                status="draft",
+                created_by=user.login,
+                **fields,
+            )
+            for item, fields, _ in prepared
+        ]
+        s.add_all(objs)
+        s.commit()
+        out = [_out(d) for d in objs]
+    with get_engine().begin() as conn:
+        for rec in out:
+            audit(conn, user.login, "decision_create", "decision", rec["id"], after=rec)
+    warnings = [
+        f"{rec['platform']} · {rec['article']}: {w}" for rec, (_, _, ws) in zip(out, prepared, strict=True) for w in ws
+    ]
+    return {"created": out, "warnings": warnings}
+
+
 @router.patch("/decisions/{decision_id}")
 def patch_decision(decision_id: int, body: DecisionPatch, user: Planner) -> dict[str, Any]:
     with Session(get_engine()) as s:
