@@ -6,6 +6,7 @@ import argparse
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Any
 
 from app.config import get_settings
 
@@ -24,7 +25,7 @@ def check_connections(_: argparse.Namespace) -> int:
     """БД приложения, папки и файлы источников; API и КХД — с этапа 3."""
     from sqlalchemy import text
 
-    from app.connectors.registry import SOURCES, source_path
+    from app.connectors.registry import source_path
     from app.pipeline.config import source_config
 
     s = get_settings()
@@ -47,8 +48,8 @@ def check_connections(_: argparse.Namespace) -> int:
         ok = False
         print("  ОШИБКА  БД приложения: DATABASE_URL не задан")
     cfg = source_config(s, values)
-    for spec in SOURCES:
-        if spec.group != "file":
+    for spec in cfg.enabled():
+        if spec.group != "file" or spec.code in cfg.db_variants:
             continue
         try:
             path = source_path(spec, cfg)
@@ -58,8 +59,36 @@ def check_connections(_: argparse.Namespace) -> int:
         except Exception as e:
             ok = False
             print(f"  ОШИБКА  {spec.title}: {e}")
-    print("  —       API Ozon / ЯМ и КХД: проверка появится на этапе 3")
+    if cfg.fixtures_mode:
+        print("  —       API Ozon / ЯМ и КХД: режим fixtures, живые подключения не проверяются")
+    elif cfg.live is not None:
+        for name, good, msg in check_live(cfg.live):
+            ok &= good
+            print(f"  {'OK     ' if good else 'ОШИБКА '} {name}: {msg}")
     return 0 if ok else 1
+
+
+def check_live(ctx: Any) -> list[tuple[str, bool, str]]:
+    """Короткий запрос к каждому живому источнику: Ozon, ЯМ, КХД. Ошибки — текстом, без ключей."""
+    from app.connectors import ozon_api, ym_api
+
+    checks: list[tuple[str, Callable[[], str]]] = [
+        ("API Ozon", lambda: _with(ctx.ozon(), ozon_api.ping)),
+        ("API Яндекс Маркета", lambda: _with(ctx.ym(), lambda c: ym_api.ping(c, ctx.campaign()))),
+        ("КХД green_cos_db", lambda: ctx.dwh().ping()),
+    ]
+    out = []
+    for name, fn in checks:
+        try:
+            out.append((name, True, fn()))
+        except Exception as e:
+            out.append((name, False, str(e)))
+    return out
+
+
+def _with(client: Any, fn: Callable[[Any], str]) -> str:
+    with client as c:
+        return fn(c)
 
 
 def import_excel(args: argparse.Namespace) -> int:

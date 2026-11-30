@@ -52,7 +52,8 @@ def job_api() -> None:
 
 
 def job_db() -> None:
-    _run([s.code for s in SOURCES if s.group == "db"])
+    cfg = source_config(get_settings(), _values())
+    _run([s.code for s in cfg.enabled() if s.group == "db" or s.code in cfg.db_variants])
 
 
 def job_files() -> None:

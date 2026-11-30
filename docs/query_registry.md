@@ -2,7 +2,18 @@
 
 Правила (ТЗ, «Источники данных»): только `SELECT`, отдельный пользователь только на чтение,
 `default_transaction_read_only = on`, `statement_timeout = 120s`, агрегация в базе и окно дат.
-Коннектор `app/connectors/dwh.py` выполняет **только** запросы из этого реестра.
+Коннектор `app/connectors/dwh.py` выполняет **только** запросы из этого реестра (словарь `QUERIES`).
+Текст запроса в коде и здесь должен совпадать; меняется только вместе, с тестом в `tests/db/test_dwh.py`.
+
+Где используется (этап 3):
+
+| Код | Источник приложения | Когда |
+| --- | --- | --- |
+| Б1 | `WB_FBO` | всегда (раз в день, 07:40) |
+| Б2 | `WB_FBS` | если параметр «Источник WB FBS» = БД (по умолчанию — файл) |
+| Б3 | `WB_SUP` | если «Источник WB поставок» = БД |
+| Б4 | `SKU_STATUS` | если «Источник статусов 1С» = БД |
+| Б5 | `SHARES` | если «Доли каналов из БД» = Да; параметр окна — «Окно факта, дней» |
 
 > Статус реестра на этапе 0. Ниже — запросы, которые реально используются в рабочем
 > M-коде (`docs/ECOM_Monitor_PowerQuery.m`), с кодами из ТЗ. Полного текста Б1–Б14 в
@@ -87,21 +98,21 @@ WHERE p.name = 'МК_Статус'
 
 ## Б5 (или Б12) — Заказы по каналам за окно
 
-Параметр `:days` = «Окно факта, дней» (в книге 30).
+Параметр `days` = «Окно факта, дней» (в книге 30), передаётся параметром запроса.
 
 ```sql
 SELECT 'Ozon' AS mp, article_seller,
        CASE WHEN delivery_schema = 'FBO' THEN 'FBO' ELSE COALESCE(shipment_warehouse, 'FBS') END AS wh,
        SUM(pcs) AS pcs
 FROM ozon.orders
-WHERE date >= CURRENT_DATE - :days
+WHERE date >= CURRENT_DATE - %(days)s::int
 GROUP BY 1, 2, 3
 UNION ALL
 SELECT 'WB' AS mp, article_seller,
        CASE WHEN warehouse_type = 'Склад WB' THEN 'FBO' ELSE COALESCE(warehouse, 'FBS') END AS wh,
        COUNT(*) AS pcs
 FROM wb.orders
-WHERE date >= CURRENT_DATE - :days
+WHERE date >= CURRENT_DATE - %(days)s::int
 GROUP BY 1, 2, 3
 ```
 

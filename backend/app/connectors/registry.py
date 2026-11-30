@@ -14,6 +14,7 @@ import pandas as pd
 from app.connectors import files as f
 from app.connectors import marketplace as mp
 from app.connectors.base import FileInfo, SourceError, SourceKind, SourceResult, SourceStatus
+from app.connectors.live import LiveContext, load_live
 
 Group = Literal["file", "api", "db"]
 Folder = Literal["mp", "1c", "ff", "ref"]
@@ -37,6 +38,7 @@ SOURCES: list[SourceSpec] = [
     SourceSpec("YM_FBS", "stock", "ЯМ: остатки FBS", "api"),
     SourceSpec("YM_SUP", "supply", "ЯМ: поставки", "api"),
     SourceSpec("WB_FBO", "stock", "WB: остатки FBO (БД)", "db"),
+    SourceSpec("SHARES", "orders_share", "БД: заказы для долей каналов", "db"),
     # файлы выгрузок МП (L:)
     SourceSpec(
         "WB_FBS", "stock", "WB: остатки FBS (файл)", "file", "mp", f.FileSpec("WB_stock_FBS.xlsx", f.parse_wb_fbs)
@@ -156,6 +158,12 @@ class SourceConfig:
     file_names: dict[str, str] = field(default_factory=dict)  # переопределение имён файлов
     file_paths: dict[str, Path] = field(default_factory=dict)  # полный путь (ручная загрузка через интерфейс)
     tz: str = "Europe/Moscow"  # APP_TZ: в нём считаются время файлов и «Устарел»
+    live: LiveContext | None = None  # ключи и параметры живых API и КХД
+    db_variants: frozenset[str] = frozenset()  # файловые источники, которые читаются из КХД («Источник … = БД»)
+    disabled: frozenset[str] = frozenset()  # не используются (SHARES, пока «Доли каналов из БД» = Нет)
+
+    def enabled(self) -> list[SourceSpec]:
+        return [s for s in SOURCES if s.code not in self.disabled]
 
 
 Reuse = Callable[[str, str], pd.DataFrame | None]  # (код, sha256) → строки из прошлого снапшота
@@ -176,7 +184,7 @@ def load_source(spec: SourceSpec, cfg: SourceConfig, now: dt.datetime, reuse: Re
     t0 = time.perf_counter()
     res = SourceResult(code=spec.code, kind=spec.kind, status=SourceStatus.ok)
     try:
-        if spec.group == "file":
+        if spec.group == "file" and spec.code not in cfg.db_variants:
             assert spec.file is not None
             path = source_path(spec, cfg)
             if not path.is_file():
@@ -190,7 +198,10 @@ def load_source(spec: SourceSpec, cfg: SourceConfig, now: dt.datetime, reuse: Re
             res.frame = mp.load_recorded(spec.code, cfg.recorded_dir, now)
             res.source_ts = cfg.recorded_loaded_at
         else:
-            raise SourceError("Живой коннектор API/БД появится на этапе 3")
+            if cfg.live is None:
+                raise SourceError("Живые коннекторы не настроены")
+            res.frame = load_live(spec.code, cfg.live, now)
+            res.source_ts = now
         if res.frame is None or res.frame.empty:
             res.status, res.error_text = SourceStatus.no_data, "Источник прочитан, но строк нет"
         else:

@@ -14,7 +14,7 @@ from app.calc import calc
 from app.calc.labels import CALC_ROW_RU, CS_BALANCE_RU, FBS_ROW_RU, to_ru
 from app.calc.snapshot_io import load_excel_snapshot
 from app.connectors.base import SourceResult, SourceStatus
-from app.connectors.registry import SOURCES, load_source
+from app.connectors.registry import load_source
 from app.pipeline.normalize import build_sku, build_stock_raw, build_supply_raw
 from tests.calc.golden import compare_frames
 from tests.conftest import EXPECTED, FIXTURES, SNAPSHOT_TIME, sources_config
@@ -24,7 +24,8 @@ pytestmark = pytest.mark.golden
 
 @pytest.fixture(scope="module")
 def results() -> list[SourceResult]:
-    return [load_source(s, sources_config(), SNAPSHOT_TIME) for s in SOURCES]
+    cfg = sources_config()
+    return [load_source(s, cfg, SNAPSHOT_TIME) for s in cfg.enabled()]
 
 
 def test_all_sources_ok(results: list[SourceResult]) -> None:

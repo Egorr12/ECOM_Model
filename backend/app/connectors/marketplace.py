@@ -131,6 +131,8 @@ RECORDED = {
 
 
 def load_recorded(code: str, folder: Path, loaded_at: dt.datetime) -> pd.DataFrame:
+    if code not in RECORDED:
+        raise SourceError(f"Для источника {code} нет записанного ответа (режим fixtures)")
     file_name, transform = RECORDED[code]
     path = folder / file_name
     if not path.is_file():

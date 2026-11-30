@@ -42,10 +42,11 @@ def sources_config(root: Path = SOURCES_DIR, **kw: Any) -> Any:
     from app.connectors.registry import SourceConfig
 
     folders = {"mp": root / "mp_exports", "1c": root / "exports_1c", "ff": root / "ff_exports", "ref": root / "ref"}
-    return SourceConfig(
-        folders=folders,  # type: ignore[arg-type]
-        fixtures_mode=True,
-        recorded_dir=root / "recorded",
-        recorded_loaded_at=SNAPSHOT_TIME,
-        **kw,
-    )
+    base: dict[str, Any] = {
+        "folders": folders,
+        "fixtures_mode": True,
+        "recorded_dir": root / "recorded",
+        "recorded_loaded_at": SNAPSHOT_TIME,
+        "disabled": frozenset({"SHARES"}),
+    }
+    return SourceConfig(**(base | kw))

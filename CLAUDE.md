@@ -37,7 +37,7 @@ make build      # продакшн-образ
 ```
 
 Тесты с маркером `live` (живые API/КХД/папки) запускает только человек на сервере:
-по умолчанию они исключены (`-m "not live"`). Тесты `db` идут на PostgreSQL из `TEST_DATABASE_URL`
+по умолчанию они исключены (`-m "not live"`); запуск: `python -m pytest -m live tests/live -v`. Тесты `db` идут на PostgreSQL из `TEST_DATABASE_URL`
 (схема `ecom` в этой базе пересоздаётся); без базы пропускаются, в CI (`REQUIRE_DB=1`) — обязательны.
 
 ## Где что лежит

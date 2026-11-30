@@ -26,7 +26,7 @@ from app.calc import CalcError, calc
 from app.calc.model import CalcResult
 from app.config import get_settings
 from app.connectors.base import FileInfo, SourceResult, SourceStatus
-from app.connectors.registry import SOURCES, SOURCES_BY_CODE, SourceConfig, load_source
+from app.connectors.registry import SOURCES_BY_CODE, SourceConfig, load_source
 from app.db import models as m
 from app.db.store import (
     active_plan,
@@ -198,7 +198,7 @@ def collect_sources(
 ) -> list[SourceResult]:
     with engine.connect() as conn:
         base = conn.execute(select(m.Snapshot.base_snapshot_id).where(m.Snapshot.id == sid)).scalar()
-        all_codes = [s.code for s in SOURCES]
+        all_codes = [s.code for s in cfg.enabled()]
         prev = _base_results(conn, base, all_codes)
         wanted = set() if opts.recalc_only else set(opts.sources or all_codes)
         to_load = [c for c in all_codes if c in wanted or c not in prev]
@@ -355,8 +355,8 @@ def changed_file_sources(engine: Engine, cfg: SourceConfig) -> list[str]:
             else {}
         )
     changed = []
-    for spec in SOURCES:
-        if spec.group != "file":
+    for spec in cfg.enabled():
+        if spec.group != "file" or spec.code in cfg.db_variants:
             continue
         try:
             path = source_path(spec, cfg)
